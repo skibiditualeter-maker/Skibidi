@@ -1,608 +1,443 @@
---=====================================================================
---  ESP PRO MAX v3  |  Mobile + PC  |  Player + NPC + Chams + Outline
---=====================================================================
-if not game:IsLoaded() then game.Loaded:Wait() end
+--[[
+    ULTIMATE ESP ENGINE v5 - MODULAR OPTIONS SYSTEM
+    Features: Dropdown Sub-Options, Health Bars, 3D Corners, Gradient Health, Animated UI
+]]
 
-local Players    = game:GetService("Players")
+-- // Executor Environment Wrappers
+local CoreGui = game:GetService("CoreGui")
+local GuiParent = (gethui and gethui()) or (syn and syn.protect_gui and syn.protect_gui(Instance.new("ScreenGui"))) or CoreGui
+
 local RunService = game:GetService("RunService")
-local UIS        = game:GetService("UserInputService")
-local Workspace  = game:GetService("Workspace")
-local LP         = Players.LocalPlayer
-local Camera     = Workspace.CurrentCamera
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
 
-if not Drawing then
-    warn("[ESP] This executor does not support the Drawing API.")
-    return
-end
-
---=====================================================================
--- CONFIG  (soft white = 230,230,230 — not blinding)
---=====================================================================
-local SOFT_WHITE = Color3.fromRGB(230, 230, 230)
-local SOFT_TXT   = Color3.fromRGB(235, 235, 235)
-
+-- // Configuration with Sub-Options
 local Config = {
-    Enabled       = true,
-    ShowChams     = true,
-    ShowOutline   = true,
-    ShowBox       = true,
-    ShowName      = true,
-    ShowDistance  = true,
-    ShowHealth    = true,
-    ShowTracer    = true,
-    ShowSkeleton  = false,
-    ShowNPCs      = true,
-    TeamCheck     = true,
-    FillBox       = false,
-    MaxDistance   = 1500,
+    MasterEnabled = true,
+    ShowPlayers = true,
+    ShowNPCs = true,
+    ShowItems = true,
+    TeamCheck = true,
+    OutlineOnly = false,
+    ChamsESP = true,
 
-    BoxColor      = SOFT_WHITE,
-    TracerColor   = SOFT_WHITE,
-    TextColor     = SOFT_TXT,
-    ChamsColor    = SOFT_WHITE,
-    OutlineColor  = SOFT_WHITE,
+    -- Modular Feature Options
+    BoxMode = "2D Box",           -- Off | 2D Box | 3D Corner Box | Filled Box
+    NameMode = "Username",        -- Off | Username | Display Name | Both
+    HealthMode = "Bar + Text",    -- Off | Text Only | Bar Only | Bar + Text | Gradient Bar
+    DistanceMode = "Studs",       -- Off | Studs | Meters | Feet
+    TracerMode = "Bottom Center", -- Off | Bottom Center | Top Center | Mouse Cursor
+
+    -- Colors
+    EnemyColor = Color3.fromRGB(255, 50, 50),
+    TeamColor = Color3.fromRGB(50, 255, 50),
+    NPCColor = Color3.fromRGB(255, 170, 0),
+    ItemColor = Color3.fromRGB(0, 170, 255),
+    ESPWhite = Color3.fromRGB(255, 255, 255),
+    OutlineBlack = Color3.fromRGB(0, 0, 0),
 }
 
---=====================================================================
--- GUI PARENT
---=====================================================================
-local function guiParent()
-    local ok, hui = pcall(function() return gethui and gethui() end)
-    if ok and hui then return hui end
-    local ok2, cg = pcall(function() return game:GetService("CoreGui") end)
-    if ok2 and cg then
-        local ok3 = pcall(function()
-            local f = Instance.new("Folder"); f.Parent = cg; f:Destroy()
-        end)
-        if ok3 then return cg end
+-- // Caches
+local NPCCache, ItemCache, ActiveESPs, HiddenParts = {}, {}, {}, {}
+
+-- // Helpers
+local function Create(Class, Props)
+    local Obj = Instance.new(Class)
+    for k, v in pairs(Props) do
+        if type(k) == "number" then v.Parent = Obj else Obj[k] = v end
     end
-    return LP:WaitForChild("PlayerGui")
+    return Obj
 end
 
---=====================================================================
--- UI
---=====================================================================
-local ACCENT = Color3.fromRGB(0, 255, 150)
-local BG     = Color3.fromRGB(17, 17, 21)
-local ROW    = Color3.fromRGB(28, 28, 34)
-local TXT    = Color3.fromRGB(232, 232, 238)
-local OFF    = Color3.fromRGB(55, 55, 65)
+local function Lerp(a, b, t) return a + (b - a) * t end
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ESPProMax"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.DisplayOrder = 999
-do
-    local p = guiParent()
-    local ok = pcall(function() ScreenGui.Parent = p end)
-    if not ok then ScreenGui.Parent = LP:WaitForChild("PlayerGui") end
-end
-
-local OpenBtn = Instance.new("TextButton")
-OpenBtn.Size = UDim2.fromOffset(56, 56)
-OpenBtn.Position = UDim2.new(0, 16, 0.5, -28)
-OpenBtn.BackgroundColor3 = BG
-OpenBtn.Text = "ESP"
-OpenBtn.TextColor3 = ACCENT
-OpenBtn.Font = Enum.Font.GothamBold
-OpenBtn.TextSize = 15
-OpenBtn.BorderSizePixel = 0
-OpenBtn.AutoButtonColor = false
-OpenBtn.Active = true
-OpenBtn.Parent = ScreenGui
-Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
-local openStroke = Instance.new("UIStroke", OpenBtn)
-openStroke.Color = ACCENT
-openStroke.Thickness = 1.5
-
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(290, 530)
-Main.Position = UDim2.new(0.5, -145, 0.5, -265)
-Main.BackgroundColor3 = BG
-Main.BorderSizePixel = 0
-Main.Active = true
-Main.Visible = false
-Main.Parent = ScreenGui
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 10)
-local mainStroke = Instance.new("UIStroke", Main)
-mainStroke.Color = Color3.fromRGB(50, 50, 60)
-mainStroke.Thickness = 1
-
-local Title = Instance.new("Frame")
-Title.Size = UDim2.new(1, 0, 0, 44)
-Title.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-Title.BorderSizePixel = 0
-Title.Parent = Main
-Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 10)
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -60, 1, 0)
-TitleLabel.Position = UDim2.new(0, 14, 0, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "ESP  PRO  MAX  v3"
-TitleLabel.TextColor3 = ACCENT
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 16
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = Title
-
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.fromOffset(32, 32)
-CloseBtn.Position = UDim2.new(1, -40, 0.5, -16)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(220, 60, 60)
-CloseBtn.Text = "X"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 15
-CloseBtn.BorderSizePixel = 0
-CloseBtn.AutoButtonColor = false
-CloseBtn.Parent = Title
-Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
-
-local List = Instance.new("ScrollingFrame")
-List.Size = UDim2.new(1, -16, 1, -58)
-List.Position = UDim2.new(0, 8, 0, 50)
-List.BackgroundTransparency = 1
-List.BorderSizePixel = 0
-List.ScrollBarThickness = 3
-List.ScrollBarImageColor3 = ACCENT
-List.CanvasSize = UDim2.new(0, 0, 0, 0)
-List.AutomaticCanvasSize = Enum.AutomaticSize.Y
-List.Parent = Main
-
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 6)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = List
-
-local order = 0
-
-local function makeDraggable(frame, handle)
-    local dragging, dragStart, startPos
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = frame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
+-- // Smart Detection & Caching
+local function IsItem(obj)
+    if not (obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")) then return false end
+    local parent = obj.Parent
+    while parent do
+        if Players:GetPlayerFromCharacter(parent) then return false end
+        if parent:IsA("Backpack") and parent.Parent and Players:GetPlayerFromCharacter(parent.Parent) then return false end
+        parent = parent.Parent
+    end
+    if obj:IsA("Tool") then return true end
+    if obj:IsA("Model") or obj:IsA("BasePart") then
+        local name = string.lower(obj.Name)
+        for _, kw in ipairs({"ammo","gun","weapon","loot","crate","drop","item","medkit","armor","cash"}) do
+            if string.find(name, kw) then return true end
         end
-    end)
-    handle.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-            local d = input.Position - dragStart
-            frame.Position = UDim2.new(
-                startPos.X.Scale, startPos.X.Offset + d.X,
-                startPos.Y.Scale, startPos.Y.Offset + d.Y
-            )
-        end
-    end)
-end
-
-makeDraggable(Main, Title)
-makeDraggable(OpenBtn, OpenBtn)
-
-local function addToggle(name, key)
-    order += 1
-    local row = Instance.new("TextButton")
-    row.LayoutOrder = order
-    row.Size = UDim2.new(1, -6, 0, 40)
-    row.BackgroundColor3 = ROW
-    row.BorderSizePixel = 0
-    row.Text = ""
-    row.AutoButtonColor = false
-    row.Parent = List
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -64, 1, 0)
-    lbl.Position = UDim2.new(0, 12, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = name
-    lbl.TextColor3 = TXT
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 14
-    lbl.Parent = row
-
-    local track = Instance.new("Frame")
-    track.Size = UDim2.fromOffset(44, 22)
-    track.Position = UDim2.new(1, -56, 0.5, -11)
-    track.BorderSizePixel = 0
-    track.Parent = row
-    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(16, 16)
-    knob.Position = UDim2.new(0, 3, 0.5, -8)
-    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    knob.BorderSizePixel = 0
-    knob.Parent = track
-    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-    local function refresh()
-        local on = Config[key]
-        track.BackgroundColor3 = on and ACCENT or OFF
-        knob.Position = on and UDim2.new(1, -19, 0.5, -8)
-                            or UDim2.new(0, 3, 0.5, -8)
-    end
-
-    row.MouseButton1Click:Connect(function()
-        Config[key] = not Config[key]
-        refresh()
-    end)
-
-    refresh()
-end
-
-local function addSlider(name, key, minV, maxV)
-    order += 1
-    local row = Instance.new("Frame")
-    row.LayoutOrder = order
-    row.Size = UDim2.new(1, -6, 0, 54)
-    row.BackgroundColor3 = ROW
-    row.BorderSizePixel = 0
-    row.Parent = List
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -24, 0, 24)
-    lbl.Position = UDim2.new(0, 12, 0, 5)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = name .. ": " .. tostring(Config[key])
-    lbl.TextColor3 = TXT
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 14
-    lbl.Parent = row
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -24, 0, 8)
-    bar.Position = UDim2.new(0, 12, 0, 37)
-    bar.BackgroundColor3 = OFF
-    bar.BorderSizePixel = 0
-    bar.Parent = row
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((Config[key] - minV) / (maxV - minV), 0, 1, 0)
-    fill.BackgroundColor3 = ACCENT
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-    local dragging = false
-    local function setFromX(x)
-        local ax = bar.AbsolutePosition.X
-        local w  = math.max(bar.AbsoluteSize.X, 1)
-        local a  = math.clamp((x - ax) / w, 0, 1)
-        local v  = math.floor(minV + (maxV - minV) * a)
-        Config[key] = v
-        fill.Size = UDim2.new(a, 0, 1, 0)
-        lbl.Text = name .. ": " .. tostring(v)
-    end
-
-    bar.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1
-        or i.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            setFromX(i.Position.X)
-        end
-    end)
-    UIS.InputChanged:Connect(function(i)
-        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement
-        or i.UserInputType == Enum.UserInputType.Touch) then
-            setFromX(i.Position.X)
-        end
-    end)
-    UIS.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1
-        or i.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
-end
-
-local function addButton(name, color, cb)
-    order += 1
-    local btn = Instance.new("TextButton")
-    btn.LayoutOrder = order
-    btn.Size = UDim2.new(1, -6, 0, 40)
-    btn.BackgroundColor3 = color
-    btn.BorderSizePixel = 0
-    btn.Text = name
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 14
-    btn.AutoButtonColor = false
-    btn.Parent = List
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
-    btn.MouseButton1Click:Connect(cb)
-end
-
-addToggle("Master ESP",       "Enabled")
-addToggle("Chams (fill)",     "ShowChams")
-addToggle("Chams Outline",    "ShowOutline")
-addToggle("Box",              "ShowBox")
-addToggle("Fill Box",         "FillBox")
-addToggle("Name",             "ShowName")
-addToggle("Distance",         "ShowDistance")
-addToggle("Health Bar",       "ShowHealth")
-addToggle("Tracer",           "ShowTracer")
-addToggle("Skeleton",         "ShowSkeleton")
-addToggle("NPCs",             "ShowNPCs")
-addToggle("Team Check",       "TeamCheck")
-addSlider("Max Distance",     "MaxDistance", 100, 5000)
-
-local function setOpen(open)
-    Main.Visible = open
-    OpenBtn.Visible = not open
-end
-
-OpenBtn.MouseButton1Click:Connect(function() setOpen(true) end)
-CloseBtn.MouseButton1Click:Connect(function() setOpen(false) end)
-
-UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        setOpen(not Main.Visible)
-    end
-end)
-
---=====================================================================
--- ESP DRAWING POOL  (shared for players + NPCs)
---=====================================================================
-local espCache = {}
-
-local function getESP(entity)
-    local t = espCache[entity]
-    if t then return t end
-
-    t = {
-        box    = Drawing.new("Square"),
-        name   = Drawing.new("Text"),
-        dist   = Drawing.new("Text"),
-        hbBg   = Drawing.new("Square"),
-        hbFill = Drawing.new("Square"),
-        tracer = Drawing.new("Line"),
-        skel   = {},
-        cham   = nil,
-    }
-
-    t.box.Thickness = 1
-    t.box.Filled    = false
-    t.box.Transparency = 1
-
-    t.name.Size    = 14
-    t.name.Center  = true
-    t.name.Outline = true
-    t.name.Font    = 2
-
-    t.dist.Size    = 13
-    t.dist.Center  = true
-    t.dist.Outline = true
-    t.dist.Font    = 2
-
-    t.hbBg.Filled   = true
-    t.hbFill.Filled = true
-    t.tracer.Thickness = 1
-
-    espCache[entity] = t
-    return t
-end
-
-local function hideESP(t)
-    t.box.Visible    = false
-    t.name.Visible   = false
-    t.dist.Visible   = false
-    t.hbBg.Visible   = false
-    t.hbFill.Visible = false
-    t.tracer.Visible = false
-    for _, l in ipairs(t.skel) do l.Visible = false end
-    if t.cham then t.cham.Enabled = false end
-end
-
-local function destroyESP(t)
-    t.box:Remove(); t.name:Remove(); t.dist:Remove()
-    t.hbBg:Remove(); t.hbFill:Remove(); t.tracer:Remove()
-    for _, l in ipairs(t.skel) do l:Remove() end
-    if t.cham then t.cham:Destroy() end
-end
-
-local function skelLine(t, i)
-    local l = t.skel[i]
-    if not l then
-        l = Drawing.new("Line")
-        l.Thickness = 1
-        t.skel[i] = l
-    end
-    return l
-end
-
-local function applyChams(t, char)
-    local want = Config.ShowChams or Config.ShowOutline
-    if not want or not char or not char.Parent then
-        if t.cham then t.cham.Enabled = false end
-        return
-    end
-
-    local h = t.cham
-    if not h or not h.Parent or h.Adornee ~= char then
-        if h then h:Destroy() end
-        h = Instance.new("Highlight")
-        h.Name              = "ESPProMax_Cham"
-        h.Adornee           = char
-        h.DepthMode         = Enum.HighlightDepthMode.AlwaysOnTop
-        h.Parent            = char
-        t.cham              = h
-    end
-
-    h.FillColor           = Config.ChamsColor
-    h.FillTransparency    = Config.ShowChams   and 0.55 or 1
-    h.OutlineColor        = Config.OutlineColor
-    h.OutlineTransparency = Config.ShowOutline and 0    or 1
-    h.Enabled             = true
-end
-
---=====================================================================
--- SHARED RENDERER (used by players + NPCs)
---=====================================================================
-local function renderDrawings(t, char, hum, hrp, head, displayName, dist)
-    local top3 = head.Position + Vector3.new(0, 0.5, 0)
-    local bot3 = hrp.Position  - Vector3.new(0, 3, 0)
-
-    local top, onTop = Camera:WorldToViewportPoint(top3)
-    local bot, onBot = Camera:WorldToViewportPoint(bot3)
-
-    if not (onTop and onBot) or top.Z <= 0 or bot.Z <= 0 then
-        t.box.Visible = false; t.name.Visible = false; t.dist.Visible = false
-        t.hbBg.Visible = false; t.hbFill.Visible = false; t.tracer.Visible = false
-        for _, l in ipairs(t.skel) do l.Visible = false end
-        return
-    end
-
-    local height = math.abs(top.Y - bot.Y)
-    local width  = height * 0.55
-    local cx     = (top.X + bot.X) / 2
-    local bx     = cx - width / 2
-    local by     = math.min(top.Y, bot.Y)
-
-    t.box.Position = Vector2.new(bx, by)
-    t.box.Size     = Vector2.new(width, height)
-    t.box.Color    = Config.BoxColor
-    t.box.Filled   = Config.FillBox
-    t.box.Visible  = Config.ShowBox
-
-    t.name.Text     = displayName
-    t.name.Position = Vector2.new(cx, by - 17)
-    t.name.Color    = Config.TextColor
-    t.name.Visible  = Config.ShowName
-
-    t.dist.Text     = string.format("%d studs", math.floor(dist))
-    t.dist.Position = Vector2.new(cx, by + height + 2)
-    t.dist.Color    = Config.TextColor
-    t.dist.Visible  = Config.ShowDistance
-
-    local hp    = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-    local barW  = 3
-    local fillH = height * hp
-    t.hbBg.Position   = Vector2.new(bx - 7, by)
-    t.hbBg.Size       = Vector2.new(barW, height)
-    t.hbBg.Color      = Color3.fromRGB(0, 0, 0)
-    t.hbBg.Visible    = Config.ShowHealth
-    t.hbFill.Position = Vector2.new(bx - 7, by + (height - fillH))
-    t.hbFill.Size     = Vector2.new(barW, fillH)
-    t.hbFill.Color    = Color3.fromRGB(255 * (1 - hp), 255 * hp, 0)
-    t.hbFill.Visible  = Config.ShowHealth
-
-    local vp = Camera.ViewportSize
-    t.tracer.From    = Vector2.new(vp.X / 2, vp.Y)
-    t.tracer.To      = Vector2.new(cx, by + height)
-    t.tracer.Color   = Config.TracerColor
-    t.tracer.Visible = Config.ShowTracer
-
-    if Config.ShowSkeleton then
-        local idx = 0
-        for _, m in ipairs(char:GetDescendants()) do
-            if m:IsA("Motor6D") and m.Part0 and m.Part1 then
-                local p0, ok0 = Camera:WorldToViewportPoint(m.Part0.Position)
-                local p1, ok1 = Camera:WorldToViewportPoint(m.Part1.Position)
-                if ok0 and ok1 and p0.Z > 0 and p1.Z > 0 then
-                    idx += 1
-                    local l = skelLine(t, idx)
-                    l.From    = Vector2.new(p0.X, p0.Y)
-                    l.To      = Vector2.new(p1.X, p1.Y)
-                    l.Color   = Config.BoxColor
-                    l.Visible = true
-                end
-            end
-        end
-        for i = idx + 1, #t.skel do t.skel[i].Visible = false end
-    else
-        for _, l in ipairs(t.skel) do l.Visible = false end
-    end
-end
-
---=====================================================================
--- PLAYER PROCESSING
---=====================================================================
-local function processPlayer(player)
-    local t = getESP(player)
-
-    if player == LP then hideESP(t) return end
-
-    if Config.TeamCheck and player.Team and LP.Team
-    and player.Team == LP.Team then
-        hideESP(t) return
-    end
-
-    local char = player.Character
-    if not char then hideESP(t) return end
-
-    local hum  = char:FindFirstChildOfClass("Humanoid")
-    local hrp  = char:FindFirstChild("HumanoidRootPart")
-    local head = char:FindFirstChild("Head")
-
-    if not (hum and hrp and head) or hum.Health <= 0 then
-        hideESP(t) return
-    end
-
-    local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
-    if dist > Config.MaxDistance then hideESP(t) return end
-
-    applyChams(t, char)
-    renderDrawings(t, char, hum, hrp, head,
-        player.DisplayName or player.Name, dist)
-end
-
---=====================================================================
--- NPC SCANNER
---=====================================================================
-local npcHumanoids = {}  -- [model] = humanoid
-local npcTimer    = 0
-local npcScanRate = 1    -- seconds
-
-local function isPlayerChar(model)
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p.Character == model then return true end
     end
     return false
 end
 
-local function scanNPCs()
-    local result = {}
-    local seen   = {}
+local function IsNPC(model)
+    return model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") and not Players:GetPlayerFromCharacter(model)
+end
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Humanoid") and obj.Parent then
-            local model = obj.Parent
-            if model:IsA("Model") and not seen[model] then
-                -- Skip if this Model is a sub-rig of a larger NPC
-                local isNested = false
-                local anc = model.Parent
-                while anc and anc ~= Workspace do
-                    if anc:IsA("Model") and anc:FindFirstChildOfClass("Humanoid") then
-                        isNested = true
-                        break
-                    end
-                    anc = anc.Parent
-                end
-                if not isNested and not isPlayerChar(model) then
-                    seen[model]   = true
-                    result[model] = obj
-                end
+local function SetupCaching()
+    workspace.DescendantAdded:Connect(function(o) if IsNPC(o) then NPCCache[o]=true elseif IsItem(o) then ItemCache[o]=true end end)
+    workspace.DescendantRemoving:Connect(function(o) NPCCache[o]=nil; ItemCache[o]=nil end)
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if IsNPC(o) then NPCCache[o]=true elseif IsItem(o) then ItemCache[o]=true end
+    end
+end
+
+-- // 3D Bounding Box Math
+local function GetBoundingBox(char)
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    local cf, size = hrp.CFrame, Vector3.new(4, 6, 2)
+    local corners = {}
+    for x = -1, 1, 2 do for y = -1, 1, 2 do for z = -1, 1, 2 do
+        table.insert(corners, cf * CFrame.new(size.X/2*x, size.Y/2*y, size.Z/2*z))
+    end end end
+    
+    local min2D, max2D = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
+    for _, c in ipairs(corners) do
+        local p, os = Camera:WorldToViewportPoint(c.Position)
+        if not os then return nil end
+        min2D = Vector2.new(math.min(min2D.X, p.X), math.min(min2D.Y, p.Y))
+        max2D = Vector2.new(math.max(max2D.X, p.X), math.max(max2D.Y, p.Y))
+    end
+    return min2D, max2D - min2D, (max2D + min2D) / 2
+end
+
+-- // OOP ESP Object
+local ESPObject = {}
+ESPObject.__index = ESPObject
+
+function ESPObject.new(target, typ)
+    local self = setmetatable({Target=target, Type=typ, Drawings={}, Chams=nil}, ESPObject)
+    local d = self.Drawings
+    -- Standard drawings
+    d.BoxOut = Drawing.new("Square"); d.BoxOut.Thickness=4; d.BoxOut.Filled=false; d.BoxOut.Color=Config.OutlineBlack
+    d.Box = Drawing.new("Square"); d.Box.Thickness=1.5; d.Box.Filled=false; d.Box.Color=Config.ESPWhite
+    d.Name = Drawing.new("Text"); d.Name.Center=true; d.Name.Outline=true; d.Name.Size=16; d.Name.Font=Drawing.Fonts.UI; d.Name.Color=Config.ESPWhite
+    d.HealthText = Drawing.new("Text"); d.HealthText.Center=true; d.HealthText.Outline=true; d.HealthText.Size=14; d.HealthText.Font=Drawing.Fonts.UI
+    d.Distance = Drawing.new("Text"); d.Distance.Center=true; d.Distance.Outline=true; d.Distance.Size=14; d.Distance.Font=Drawing.Fonts.UI; d.Distance.Color=Config.ESPWhite
+    d.TracerOut = Drawing.new("Line"); d.TracerOut.Thickness=4; d.TracerOut.Color=Config.OutlineBlack
+    d.Tracer = Drawing.new("Line"); d.Tracer.Thickness=1.5; d.Tracer.Color=Config.ESPWhite
+    -- Health Bar Drawings
+    d.HBarBg = Drawing.new("Square"); d.HBarBg.Filled=true; d.HBarBg.Color=Color3.new(0,0,0); d.HBarBg.Thickness=1
+    d.HBarFg = Drawing.new("Square"); d.HBarFg.Filled=true; d.HBarFg.Thickness=1
+    -- 3D Corner Lines (8 lines for corner box)
+    d.Corners = {}
+    for i = 1, 8 do
+        d.Corners[i] = Drawing.new("Line")
+        d.Corners[i].Thickness = 2
+        d.Corners[i].Color = Config.ESPWhite
+    end
+    return self
+end
+
+function ESPObject:GetColor()
+    if self.Type=="Item" then return Config.ItemColor end
+    if self.Type=="NPC" then return Config.NPCColor end
+    if self.Type=="Player" then
+        if Config.TeamCheck and self.Target.Team==LocalPlayer.Team then return Config.TeamColor end
+        return Config.EnemyColor
+    end
+    return Config.ESPWhite
+end
+
+function ESPObject:UpdateChams(char)
+    if not Config.ChamsESP or self.Type=="Item" then
+        if self.Chams then self.Chams:Destroy(); self.Chams=nil end; return
+    end
+    if not self.Chams and char then
+        self.Chams = Instance.new("Highlight")
+        self.Chams.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        self.Chams.FillTransparency = 0.5; self.Chams.OutlineTransparency = 0
+        self.Chams.OutlineColor = Config.ESPWhite; self.Chams.Parent = char
+    end
+    if self.Chams then self.Chams.FillColor = self:GetColor() end
+end
+
+function ESPObject:ApplyOutlineOnly(char)
+    if not char then return end
+    if Config.OutlineOnly and self.Type~="Item" then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and HiddenParts[p]==nil then HiddenParts[p]=p.LocalTransparencyModifier; p.LocalTransparencyModifier=1
+            elseif p:IsA("Decal") and HiddenParts[p]==nil then HiddenParts[p]=p.Transparency; p.Transparency=1 end
+        end
+    else
+        for p, orig in pairs(HiddenParts) do
+            if p and p.Parent then
+                if p:IsA("BasePart") then p.LocalTransparencyModifier=orig elseif p:IsA("Decal") then p.Transparency=orig end
+            end; HiddenParts[p]=nil
+        end
+    end
+end
+
+function ESPObject:Update()
+    if not Config.MasterEnabled then self:Hide(); return end
+    local char = self.Type=="Item" and self.Target or (self.Target.Character or self.Target)
+    if not char or not char.Parent then self:Destroy(); return end
+    local hum = self.Type~="Item" and char:FindFirstChildOfClass("Humanoid") or nil
+    if hum and hum.Health<=0 then self:Destroy(); return end
+
+    self:UpdateChams(char); self:ApplyOutlineOnly(char)
+
+    local pivot = char:IsA("BasePart") and char.Position or char:GetPivot().Position
+    local dist = (Camera.CFrame.Position - pivot).Magnitude
+    local pos, onScreen = Camera:WorldToViewportPoint(pivot)
+    if not onScreen then self:Hide(); return end
+
+    local min2D, size2D, center2D
+    if self.Type~="Item" then min2D, size2D, center2D = GetBoundingBox(char)
+    else min2D=Vector2.new(pos.X-20,pos.Y-20); size2D=Vector2.new(40,40); center2D=Vector2.new(pos.X,pos.Y) end
+    if not min2D then self:Hide(); return end
+
+    local d = self.Drawings
+    local col = self:GetColor()
+
+    -- === BOX MODES ===
+    d.BoxOut.Visible, d.Box.Visible = false, false
+    for _, c in ipairs(d.Corners) do c.Visible = false end
+
+    if Config.BoxMode == "2D Box" then
+        d.BoxOut.Visible, d.Box.Visible = true, true
+        d.BoxOut.Size, d.Box.Size = size2D, size2D
+        d.BoxOut.Position, d.Box.Position = min2D, min2D
+    elseif Config.BoxMode == "Filled Box" then
+        d.Box.Visible = true; d.Box.Filled = true; d.Box.Transparency = 0.7
+        d.Box.Size, d.Box.Position = size2D, min2D; d.Box.Color = col
+    elseif Config.BoxMode == "3D Corner Box" then
+        -- Draw corner brackets instead of full box
+        local cs = math.min(size2D.X, size2D.Y) * 0.25 -- corner length
+        local positions = {
+            {min2D, min2D+Vector2.new(cs,0)}, {min2D, min2D+Vector2.new(0,cs)},
+            {min2D+Vector2.new(size2D.X,0), min2D+Vector2.new(size2D.X-cs,0)},
+            {min2D+Vector2.new(size2D.X,0), min2D+Vector2.new(size2D.X,cs)},
+            {min2D+Vector2.new(0,size2D.Y), min2D+Vector2.new(cs,size2D.Y)},
+            {min2D+Vector2.new(0,size2D.Y), min2D+Vector2.new(0,size2D.Y-cs)},
+            {min2D+size2D, min2D+size2D-Vector2.new(cs,0)},
+            {min2D+size2D, min2D+size2D-Vector2.new(0,cs)},
+        }
+        for i, pair in ipairs(positions) do
+            if d.Corners[i] then
+                d.Corners[i].Visible = true; d.Corners[i].From = pair[1]; d.Corners[i].To = pair[2]
+                d.Corners[i].Color = col
             end
         end
     end
-    return result
+
+    -- === NAME MODES ===
+    if Config.NameMode ~= "Off" then
+        d.Name.Visible = true
+        local txt = ""
+        if self.Type == "Player" then
+            if Config.NameMode == "Username" then txt = self.Target.Name
+            elseif Config.NameMode == "Display Name" then txt = self.Target.DisplayName
+            elseif Config.NameMode == "Both" then txt = string.format("%s (%s)", self.Target.DisplayName, self.Target.Name)
+            end
+        else txt = char.Name end
+        d.Name.Text = txt; d.Name.Position = Vector2.new(center2D.X, min2D.Y - 20)
+    else d.Name.Visible = false end
+
+    -- === HEALTH MODES ===
+    d.HealthText.Visible, d.HBarBg.Visible, d.HBarFg.Visible = false, false, false
+    if Config.HealthMode ~= "Off" and hum then
+        local hpRatio = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+        local barW, barH = size2D.X, 4
+        local barPos = Vector2.new(min2D.X, min2D.Y + size2D.Y + 4)
+
+        if Config.HealthMode == "Text Only" then
+            d.HealthText.Visible = true
+            d.HealthText.Color = Color3.new(1, hpRatio, 0)
+            d.HealthText.Text = string.format("%d/%d HP", math.floor(hum.Health), math.floor(hum.MaxHealth))
+            d.HealthText.Position = Vector2.new(center2D.X, min2D.Y + size2D.Y + 5)
+
+        elseif Config.HealthMode == "Bar Only" then
+            d.HBarBg.Visible, d.HBarFg.Visible = true, true
+            d.HBarBg.Size, d.HBarBg.Position = Vector2.new(barW, barH), barPos
+            d.HBarFg.Size, d.HBarFg.Position = Vector2.new(barW * hpRatio, barH), barPos
+            d.HBarFg.Color = Color3.new(1, hpRatio, 0)
+
+        elseif Config.HealthMode == "Bar + Text" then
+            d.HBarBg.Visible, d.HBarFg.Visible, d.HealthText.Visible = true, true, true
+            d.HBarBg.Size, d.HBarBg.Position = Vector2.new(barW, barH), barPos
+            d.HBarFg.Size, d.HBarFg.Position = Vector2.new(barW * hpRatio, barH), barPos
+            d.HBarFg.Color = Color3.new(1, hpRatio, 0)
+            d.HealthText.Color = Color3.new(1, hpRatio, 0)
+            d.HealthText.Text = string.format("%d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth))
+            d.HealthText.Position = Vector2.new(center2D.X, barPos.Y + barH + 2)
+
+        elseif Config.HealthMode == "Gradient Bar" then
+            d.HBarBg.Visible, d.HBarFg.Visible = true, true
+            d.HBarBg.Size, d.HBarBg.Position = Vector2.new(barW, barH), barPos
+            d.HBarFg.Size, d.HBarFg.Position = Vector2.new(barW * hpRatio, barH), barPos
+            -- Smooth gradient: Red -> Yellow -> Green
+            local r = hpRatio < 0.5 and 1 or 1 - (hpRatio - 0.5) * 2
+            local g = hpRatio > 0.5 and 1 or hpRatio * 2
+            d.HBarFg.Color = Color3.new(r, g, 0)
+        end
+    end
+
+    -- === DISTANCE MODES ===
+    if Config.DistanceMode ~= "Off" then
+        d.Distance.Visible = true
+        local val = dist
+        local unit = "studs"
+        if Config.DistanceMode == "Meters" then val = dist * 0.3048; unit = "m"
+        elseif Config.DistanceMode == "Feet" then val = dist * 1.0; unit = "ft" end
+        d.Distance.Text = string.format("[%d %s]", math.floor(val), unit)
+        local yOffset = (Config.HealthMode ~= "Off" and hum) and 35 or 5
+        d.Distance.Position = Vector2.new(center2D.X, min2D.Y + size2D.Y + yOffset)
+    else d.Distance.Visible = false end
+
+    -- === TRACER MODES ===
+    d.TracerOut.Visible, d.Tracer.Visible = false, false
+    if Config.TracerMode ~= "Off" and self.Type ~= "Item" then
+        local from
+        if Config.TracerMode == "Bottom Center" then from = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y)
+        elseif Config.TracerMode == "Top Center" then from = Vector2.new(Camera.ViewportSize.X/2, 0)
+        elseif Config.TracerMode == "Mouse Cursor" then from = UserInputService:GetMouseLocation() end
+        local to = Vector2.new(center2D.X, min2D.Y + size2D.Y)
+        d.TracerOut.Visible, d.Tracer.Visible = true, true
+        d.TracerOut.From, d.TracerOut.To = from, to
+        d.Tracer.From, d.Tracer.To = from, to
+        d.Tracer.Color = col
+    end
 end
 
--- Fallback rig resolution (covers custom rigs without HumanoidRootPart)
-local function resolveR
+function ESPObject:Hide()
+    for _, d in pairs(self.Drawings) do
+        if typeof(d) == "table" then for _, l in ipairs(d) do l.Visible=false end
+        else d.Visible = false end
+    end
+end
+
+function ESPObject:Destroy()
+    for _, d in pairs(self.Drawings) do
+        if typeof(d) == "table" then for _, l in ipairs(d) do l:Remove() end
+        else d:Remove() end
+    end
+    if self.Chams then self.Chams:Destroy() end
+    ActiveESPs[self.Target] = nil
+end
+
+-- // Render Loop
+RunService.RenderStepped:Connect(function()
+    for _, esp in pairs(ActiveESPs) do pcall(function() esp:Update() end) end
+    if Config.ShowPlayers then for _, p in ipairs(Players:GetPlayers()) do if p~=LocalPlayer and not ActiveESPs[p] then ActiveESPs[p]=ESPObject.new(p,"Player") end end end
+    if Config.ShowNPCs then for n,_ in pairs(NPCCache) do if not ActiveESPs[n] then ActiveESPs[n]=ESPObject.new(n,"NPC") end end end
+    if Config.ShowItems then for i,_ in pairs(ItemCache) do if not ActiveESPs[i] then ActiveESPs[i]=ESPObject.new(i,"Item") end end end
+end)
+Players.PlayerRemoving:Connect(function(p) if ActiveESPs[p] then ActiveESPs[p]:Destroy() end end)
+
+
+-- ==============================================================================
+-- // MODULAR UI ENGINE WITH DROPDOWN SUB-OPTIONS
+-- ==============================================================================
+local function BuildUI()
+    local Gui = Create("ScreenGui", {Name="UltimateESP_v5", Parent=GuiParent, ResetOnSpawn=false})
+    local Main = Create("Frame", {Size=UDim2.new(0,480,0,500), Position=UDim2.new(0.5,-240,0.5,-250), BackgroundColor3=Color3.fromRGB(15,15,20), BackgroundTransparency=0.08, BorderSizePixel=0, Active=true, Draggable=true, Parent=Gui})
+    Create("UICorner",{CornerRadius=UDim.new(0,12),Parent=Main})
+    Create("UIStroke",{Color=Color3.fromRGB(255,255,255),Transparency=0.8,Thickness=1.5,Parent=Main})
+
+    -- Header
+    local Hdr = Create("Frame",{Size=UDim2.new(1,0,0,45),BackgroundColor3=Color3.fromRGB(25,25,35),Parent=Main})
+    Create("UICorner",{CornerRadius=UDim.new(0,12),Parent=Hdr})
+    Create("TextLabel",{Size=UDim2.new(1,-50,1,0),Position=UDim2.new(0,15,0,0),BackgroundTransparency=1,Text="⚡ ULTIMATE ESP v5 — MODULAR OPTIONS",Font=Enum.Font.GothamBlack,TextColor3=Color3.fromRGB(255,255,255),TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,Parent=Hdr})
+
+    local Scroll = Create("ScrollingFrame",{Size=UDim2.new(1,-20,1,-65),Position=UDim2.new(0,10,0,55),BackgroundTransparency=1,ScrollBarThickness=2,CanvasSize=UDim2.new(0,0,0,900),Parent=Main})
+    Create("UIListLayout",{Padding=UDim.new(0,6),Parent=Scroll})
+
+    -- Dropdown Option Creator
+    local function AddDropdownOption(Parent, Label, Options, Default, Callback)
+        local Container = Create("Frame",{Size=UDim2.new(1,-5,0,32),BackgroundColor3=Color3.fromRGB(30,30,40),Parent=Parent})
+        Create("UICorner",{CornerRadius=UDim.new(0,6),Parent=Container})
+        Create("TextLabel",{Size=UDim2.new(0.55,0,1,0),Position=UDim2.new(0,10,0,0),BackgroundTransparency=1,Text=Label,Font=Enum.Font.GothamMedium,TextColor3=Color3.fromRGB(255,255,255),TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,Parent=Container})
+
+        local CurrentVal = Default
+        local Selector = Create("TextButton",{Size=UDim2.new(0.38,0,0,24),Position=UDim2.new(1,-145,0.5,-12),BackgroundColor3=Color3.fromRGB(45,45,60),Text=CurrentVal,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(200,200,255),TextSize=11,Parent=Container})
+        Create("UICorner",{CornerRadius=UDim.new(0,4),Parent=Selector})
+
+        -- Dropdown Panel (hidden by default)
+        local DropPanel = Create("Frame",{Size=UDim2.new(0.38,0,0,0),Position=UDim2.new(1,-145,1,2),BackgroundColor3=Color3.fromRGB(40,40,55),ClipsDescendants=true,Visible=false,Parent=Container})
+        Create("UICorner",{CornerRadius=UDim.new(0,4),Parent=DropPanel})
+        Create("UIListLayout",{Padding=UDim.new(0,1),Parent=DropPanel})
+
+        local Expanded = false
+        for _, opt in ipairs(Options) do
+            local OptBtn = Create("TextButton",{Size=UDim2.new(1,0,0,24),BackgroundColor3=Color3.fromRGB(50,50,65),Text=opt,Font=Enum.Font.GothamMedium,TextColor3=Color3.fromRGB(200,200,200),TextSize=11,Parent=DropPanel})
+            OptBtn.MouseButton1Click:Connect(function()
+                CurrentVal = opt; Selector.Text = opt; Callback(opt)
+                Expanded = false
+                TweenService:Create(DropPanel, TweenInfo.new(0.2), {Size=UDim2.new(0.38,0,0,0)}):Play()
+                task.delay(0.2, function() DropPanel.Visible=false end)
+            end)
+            OptBtn.MouseEnter:Connect(function() OptBtn.BackgroundColor3=Color3.fromRGB(70,70,90) end)
+            OptBtn.MouseLeave:Connect(function() OptBtn.BackgroundColor3=Color3.fromRGB(50,50,65) end)
+        end
+
+        Selector.MouseButton1Click:Connect(function()
+            Expanded = not Expanded
+            if Expanded then
+                DropPanel.Visible = true
+                TweenService:Create(DropPanel, TweenInfo.new(0.2), {Size=UDim2.new(0.38,0,#Options*25+2,0)}):Play()
+            else
+                TweenService:Create(DropPanel, TweenInfo.new(0.2), {Size=UDim2.new(0.38,0,0,0)}):Play()
+                task.delay(0.2, function() DropPanel.Visible=false end)
+            end
+        end)
+    end
+
+    local function AddToggle(Parent, Name, Default, Callback)
+        local Frame = Create("Frame",{Size=UDim2.new(1,-5,0,30),BackgroundColor3=Color3.fromRGB(30,30,40),Parent=Parent})
+        Create("UICorner",{CornerRadius=UDim.new(0,6),Parent=Frame})
+        Create("TextLabel",{Size=UDim2.new(0.7,0,1,0),Position=UDim2.new(0,10,0,0),BackgroundTransparency=1,Text=Name,Font=Enum.Font.GothamMedium,TextColor3=Color3.fromRGB(255,255,255),TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,Parent=Frame})
+        local State = Default
+        local SwBg = Create("Frame",{Size=UDim2.new(0,40,0,20),Position=UDim2.new(1,-50,0.5,-10),BackgroundColor3=State and Color3.fromRGB(50,200,50) or Color3.fromRGB(200,50,50),Parent=Frame})
+        Create("UICorner",{CornerRadius=UDim.new(1,0),Parent=SwBg})
+        local SwCr = Create("Frame",{Size=UDim2.new(0,16,0,16),Position=State and UDim2.new(1,-18,0.5,-8) or UDim2.new(0,2,0.5,-8),BackgroundColor3=Color3.fromRGB(255,255,255),Parent=SwBg})
+        Create("UICorner",{CornerRadius=UDim.new(1,0),Parent=SwCr})
+        Create("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="",Parent=Frame}).MouseButton1Click:Connect(function()
+            State=not State; SwBg.BackgroundColor3=State and Color3.fromRGB(50,200,50) or Color3.fromRGB(200,50,50)
+            TweenService:Create(SwCr,TweenInfo.new(0.2),{Position=State and UDim2.new(1,-18,0.5,-8) or UDim2.new(0,2,0.5,-8)}):Play()
+            Callback(State)
+        end)
+    end
+
+    local function AddSection(Parent, Title)
+        local S = Create("Frame",{Size=UDim2.new(1,-5,0,25),BackgroundTransparency=1,Parent=Parent})
+        Create("TextLabel",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text=Title,Font=Enum.Font.GothamBlack,TextColor3=Color3.fromRGB(120,120,255),TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,Parent=S})
+    end
+
+    -- Populate UI
+    AddSection(Scroll, "TARGETS")
+    AddToggle(Scroll, "Master Switch", Config.MasterEnabled, function(v) Config.MasterEnabled=v end)
+    AddToggle(Scroll, "Show Players", Config.ShowPlayers, function(v) Config.ShowPlayers=v end)
+    AddToggle(Scroll, "Show NPCs", Config.ShowNPCs, function(v) Config.ShowNPCs=v end)
+    AddToggle(Scroll, "Show Items", Config.ShowItems, function(v) Config.ShowItems=v end)
+    AddToggle(Scroll, "Team Check", Config.TeamCheck, function(v) Config.TeamCheck=v end)
+
+    AddSection(Scroll, "FEATURE MODES")
+    AddDropdownOption(Scroll, "Box ESP", {"Off","2D Box","3D Corner Box","Filled Box"}, Config.BoxMode, function(v) Config.BoxMode=v end)
+    AddDropdownOption(Scroll, "Name ESP", {"Off","Username","Display Name","Both"}, Config.NameMode, function(v) Config.NameMode=v end)
+    AddDropdownOption(Scroll, "Health ESP", {"Off","Text Only","Bar Only","Bar + Text","Gradient Bar"}, Config.HealthMode, function(v) Config.HealthMode=v end)
+    AddDropdownOption(Scroll, "Distance", {"Off","Studs","Meters","Feet"}, Config.DistanceMode, function(v) Config.DistanceMode=v end)
+    AddDropdownOption(Scroll, "Tracer Origin", {"Off","Bottom Center","Top Center","Mouse Cursor"}, Config.TracerMode, function(v) Config.TracerMode=v end)
+
+    AddSection(Scroll, "ADVANCED")
+    AddToggle(Scroll, "Chams (Wallhack)", Config.ChamsESP, function(v) Config.ChamsESP=v end)
+    AddToggle(Scroll, "Outline Only Mode", Config.OutlineOnly, function(v) Config.OutlineOnly=v end)
+
+    -- Floating Toggle
+    local FB = Create("TextButton",{Size=UDim2.new(0,45,0,45),Position=UDim2.new(0,20,0.5,-22),BackgroundColor3=Color3.fromRGB(20,20,30),Text="⚡",Font=Enum.Font.GothamBlack,TextColor3=Color3.fromRGB(255,255,255),TextSize=22,Parent=Gui})
+    Create("UICorner",{CornerRadius=UDim.new(1,0),Parent=FB})
+    Create("UIStroke",{Color=Color3.fromRGB(255,255,255),Thickness=2,Parent=FB})
+    local Vis=true
+    local function ToggleUI() Vis=not Vis; Main.Visible=Vis end
+    FB.MouseButton1Click:Connect(ToggleUI)
+    UserInputService.InputBegan:Connect(function(i,g) if g then return end; if i.KeyCode==Enum.KeyCode.RightControl then ToggleUI() end end)
+end
+
+-- // Boot
+SetupCaching()
+BuildUI()
+print("Ultimate ESP v5 Loaded. Press Right Control to open.")
